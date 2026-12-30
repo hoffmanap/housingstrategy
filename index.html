@@ -69,8 +69,8 @@
 
         /* Compact banner, now inside the header */
         #target-banner-compact { display: flex; align-items: center; gap: 22px; flex-shrink: 0; padding: 0 18px; border-left: 1px solid var(--border); border-right: 1px solid var(--border); }
-        .progress-block-compact { width: 148px; }
-        .progress-label-compact { display: flex; justify-content: space-between; align-items: baseline; font-size: 11px; font-weight: 700; margin-bottom: 4px; }
+        .progress-block-compact { min-width: 225px; flex: 0 0 auto; }
+        .progress-label-compact { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; white-space: nowrap; font-variant-numeric: tabular-nums; font-size: 11px; font-weight: 700; margin-bottom: 4px; }
         .progress-label-compact span:last-child { color: var(--text-main); font-weight: 600; }
         .progress-track { position: relative; height: 7px; background: var(--surface-alt); border-radius: 4px; }
         .progress-fill { position: absolute; left: 0; top: 0; height: 100%; border-radius: 4px; transition: width 0.4s ease; }
@@ -658,7 +658,7 @@
         checking "Eliminate Parking Minimums" alone, with no construction policy active at all, still
         manufactured commercial jobs on every underutilized parcel citywide (jobs reached 100% of
         target from parking alone under Vertical Mixed Use, with zero housing policies selected).
-        That standalone job formula is removed. Parking reform still never invents jobs on its own — but it now raises jobs through the reforms that build commercial space (Midrise and SB840 Baseline), because jobs, like units, need parking: with parking required, job space is reduced by the land 1 space per job-sized block of floor area would consume (300 sq ft/space); checking Eliminate Parking Minimums waives that. With no job-producing reform checked, parking reform shows zero jobs.</p>
+        That standalone job formula is removed. Parking reform still never invents jobs on its own — but it now raises jobs through the reforms that build commercial space (Midrise and SB840 Baseline), because jobs, like units, need parking: with parking required, job space is reduced by the land 1 space per job-sized block of floor area would consume (300 sq ft/space); checking Eliminate Parking Minimums waives that. On its own, parking reform also adds a small floor of commercial infill jobs on commercial parcels (and on vacant land when the scenario keeps jobs): <code>(lot ÷ 5,000) × unit size ÷ job size</code>, the job-side mirror of its unit floor. Residential Only drops these jobs.</p>
         <p><strong>Jobs from SB840 Baseline.</strong> SB840's 4-floor building fills depending on the base scenario: Commercial Only — all four floors commercial (jobs); Vertical Mixed Use — ground floor commercial plus three floors of housing; Residential Only — all housing; Current Land Use — commercial parcels get jobs, residential and 4+-unit parcels get housing. Jobs exist only on commercial or vacant land.</p>
 
         <h3>Geographic constraints</h3>
@@ -879,7 +879,7 @@
         let lastRunResults = null;
         
         const SCENARIO_TIPS = {
-            current: "<strong>Current Land Use.</strong> Each parcel keeps what it is now. Commercial parcels count only jobs; residential parcels count only housing; vacant land can count either. It never adds anything by itself — with no reform checked every scenario shows zero. Why your numbers look the way they do: housing-only reforms (ADUs, lot splits, conversions, Missing Middle) land on residential parcels, so they show units and no jobs. SB840 Baseline and Midrise reach commercial parcels, so they show jobs there and no units. Eliminate Parking Minimums raises both, but only through a reform that actually builds something.",
+            current: "<strong>Current Land Use.</strong> Each parcel keeps what it is now. Commercial parcels count only jobs; residential parcels count only housing; vacant land can count either. It never adds anything by itself — with no reform checked every scenario shows zero. Why your numbers look the way they do: housing-only reforms (ADUs, lot splits, conversions, Missing Middle) land on residential parcels, so they show units and no jobs. SB840 Baseline and Midrise reach commercial parcels, so they show jobs there and no units. Eliminate Parking Minimums adds a small floor of infill housing on any parcel and commercial infill jobs on commercial parcels, and raises Midrise and SB840 results by waiving their parking requirement.",
             residential: "<strong>Residential Only.</strong> Counts housing and drops every job, on every parcel — including commercial parcels, where a reform's units are kept and its jobs are discarded. Use it to see the most housing a package could produce. Why jobs read zero: this scenario removes them by design, even from reforms like Midrise and SB840 that would otherwise create them.",
             commercial: "<strong>Commercial Only.</strong> Counts jobs and drops all housing. Only reforms that build commercial space — Midrise and SB840 Baseline (all four floors as commercial, on commercial and vacant land) — produce a number. Why housing reads zero or low: every unit is removed by design, and housing-only reforms (ADUs, lot splits, conversions, Missing Middle) produce no jobs, so they show nothing here.",
             mixed: "<strong>Vertical Mixed Use.</strong> Counts both. Reforms that build produce both on commercial and vacant land: ground floor commercial (jobs) with housing above — for SB840 that is one commercial floor plus three housing floors. Why numbers look the way they do: housing-only reforms still show only units (nothing about them creates jobs), and parking requirements reduce both units and jobs on every parcel until Eliminate Parking Minimums is checked."
@@ -1508,6 +1508,22 @@
                                     maxNetUnits = Math.max(maxNetUnits * unitMultiplier, parkingAloneFloor);
                                     stackedUnits = Math.max(stackedUnits * unitMultiplier, parkingAloneFloor);
                                 }
+                            }
+                        }
+
+                        // PARKING JOB FLOOR: removing parking minimums frees surface parking on
+                        // commercial land for small-scale commercial infill. Traces to parking
+                        // reform's own formula and mirrors its unit floor: the same lot/5,000
+                        // "infill slots", each sized at the unit-size assumption, converted to jobs
+                        // at the job-density assumption. Applies only on commercial parcels (and
+                        // vacant land when the scenario keeps jobs), never on historic parcels, and
+                        // takes max() so adding another policy can never lower it.
+                        if (hasParkingBoost && meetsUnderutilized && !isProtectedHistoric && baseScenario !== 'residential') {
+                            const jobCapable = isCommercial || (isVacant && baseScenario !== 'current');
+                            if (jobCapable) {
+                                const parkingJobFloor = (lotSqft / 5000) * unitSizeAssumption / jobSizeAssumption;
+                                if (parkingJobFloor > maxNetJobs) { maxNetJobs = parkingJobFloor; props._winningRuleJobs = 'Eliminate Parking Minimums'; }
+                                stackedJobs = Math.max(stackedJobs, parkingJobFloor);
                             }
                         }
 

@@ -298,7 +298,7 @@
         
         <div class="control-group tooltip-container" style="margin-bottom: 15px;">
             <label style="margin-bottom: 0;">Base Scenario <span class="info-icon">i</span></label>
-            <div class="tooltip">Decides how the reforms you check are counted on each parcel. It never adds housing or jobs on its own — with no reform checked, every scenario shows zero.</div>
+            <div class="tooltip" id="scenario-tip"></div>
             <select id="baseScenario" style="margin-top: 6px;">
                 <option value="current">Current Land Use (each parcel keeps its use)</option>
                 <option value="residential">Residential Only (count housing, drop jobs)</option>
@@ -658,8 +658,8 @@
         checking "Eliminate Parking Minimums" alone, with no construction policy active at all, still
         manufactured commercial jobs on every underutilized parcel citywide (jobs reached 100% of
         target from parking alone under Vertical Mixed Use, with zero housing policies selected).
-        That standalone job formula is removed. Only Midrise generates jobs now; parking reform
-        boosts whatever construction is already happening, it doesn't invent construction of its own.</p>
+        That standalone job formula is removed. Parking reform still never invents jobs on its own — but it now raises jobs through the reforms that build commercial space (Midrise and SB840 Baseline), because jobs, like units, need parking: with parking required, job space is reduced by the land 1 space per job-sized block of floor area would consume (300 sq ft/space); checking Eliminate Parking Minimums waives that. With no job-producing reform checked, parking reform shows zero jobs.</p>
+        <p><strong>Jobs from SB840 Baseline.</strong> SB840's 4-floor building fills depending on the base scenario: Commercial Only — all four floors commercial (jobs); Vertical Mixed Use — ground floor commercial plus three floors of housing; Residential Only — all housing; Current Land Use — commercial parcels get jobs, residential and 4+-unit parcels get housing. Jobs exist only on commercial or vacant land.</p>
 
         <h3>Geographic constraints</h3>
         <p>Historic district protection blocks new-construction and exterior-changing policies
@@ -815,7 +815,7 @@
             // and Reset should clear it if the user had checked it manually.
             const sb840cb = document.querySelector('.policy-cb[value="sb840_baseline"]');
             if (sb840cb) sb840cb.checked = false;
-            document.getElementById('baseScenario').value = 'current';
+            document.getElementById('baseScenario').value = 'current'; updateScenarioTip();
 
             // Reset assumptions to their documented defaults so this is a reproducible,
             // citable configuration rather than whatever the sliders happened to be at.
@@ -877,6 +877,21 @@
 
         let geojsonLayer = null;
         let lastRunResults = null;
+        
+        const SCENARIO_TIPS = {
+            current: "<strong>Current Land Use.</strong> Each parcel keeps what it is now. Commercial parcels count only jobs; residential parcels count only housing; vacant land can count either. It never adds anything by itself — with no reform checked every scenario shows zero. Why your numbers look the way they do: housing-only reforms (ADUs, lot splits, conversions, Missing Middle) land on residential parcels, so they show units and no jobs. SB840 Baseline and Midrise reach commercial parcels, so they show jobs there and no units. Eliminate Parking Minimums raises both, but only through a reform that actually builds something.",
+            residential: "<strong>Residential Only.</strong> Counts housing and drops every job, on every parcel — including commercial parcels, where a reform's units are kept and its jobs are discarded. Use it to see the most housing a package could produce. Why jobs read zero: this scenario removes them by design, even from reforms like Midrise and SB840 that would otherwise create them.",
+            commercial: "<strong>Commercial Only.</strong> Counts jobs and drops all housing. Only reforms that build commercial space — Midrise and SB840 Baseline (all four floors as commercial, on commercial and vacant land) — produce a number. Why housing reads zero or low: every unit is removed by design, and housing-only reforms (ADUs, lot splits, conversions, Missing Middle) produce no jobs, so they show nothing here.",
+            mixed: "<strong>Vertical Mixed Use.</strong> Counts both. Reforms that build produce both on commercial and vacant land: ground floor commercial (jobs) with housing above — for SB840 that is one commercial floor plus three housing floors. Why numbers look the way they do: housing-only reforms still show only units (nothing about them creates jobs), and parking requirements reduce both units and jobs on every parcel until Eliminate Parking Minimums is checked."
+        };
+        function updateScenarioTip() {
+            const el = document.getElementById('scenario-tip');
+            if (el) el.innerHTML = SCENARIO_TIPS[document.getElementById('baseScenario').value] || '';
+        }
+        document.addEventListener('DOMContentLoaded', function() {
+            updateScenarioTip();
+            document.getElementById('baseScenario').addEventListener('change', updateScenarioTip);
+        });
         let savedScenarios = [];
         let historicPolygons = [];
         let deedRestrictionPolygons = [];
@@ -1363,8 +1378,32 @@
                             // Requires one off-street parking space per unit unless "Eliminate
                             // Parking Minimums" is also checked — see applyParkingConstraint above.
                             else if (policy === 'sb840_baseline' && meetsUnderutilized && !(existingUnits >= 1 && existingUnits <= SB840_TRIGGER_MAX_UNITS)) {
-                                const gross = applyParkingConstraint(Math.floor((lotSqft * MISSING_MIDDLE_COVERAGE * SB840_MANDATED_FLOORS) / unitSizeAssumption));
-                                net_u = Math.max(0, gross - existingUnits);
+                                // The state-mandated 4-floor building. What fills the floors depends on
+                                // the scenario and the parcel's current use:
+                                //   commercial scenario, or commercial parcel under 'current': all floors
+                                //     commercial -> jobs
+                                //   mixed use: ground floor commercial (jobs), upper floors housing
+                                //   residential, or a residential/4+-unit parcel under 'current': all
+                                //     floors housing
+                                // Jobs exist only on commercial or vacant land, never on parcels already
+                                // at 4+ residential units. Parking is required for jobs as well as units
+                                // (1 space per job-sized block of floor area) unless "Eliminate Parking
+                                // Minimums" is also checked.
+                                const jobCapableParcel = isCommercial || isVacant;
+                                const envFootprint = lotSqft * MISSING_MIDDLE_COVERAGE;
+                                const allFloorsJobs = () => applyParkingConstraint(Math.floor(envFootprint * SB840_MANDATED_FLOORS / jobSizeAssumption));
+                                const groundFloorJobs = () => applyParkingConstraint(Math.floor(envFootprint / jobSizeAssumption));
+                                const unitsOn = (floors) => applyParkingConstraint(Math.floor(envFootprint * floors / unitSizeAssumption));
+                                if (baseScenario === 'commercial' && jobCapableParcel) {
+                                    net_j = allFloorsJobs();
+                                } else if (baseScenario === 'mixed' && jobCapableParcel) {
+                                    net_j = groundFloorJobs();
+                                    net_u = Math.max(0, unitsOn(SB840_MANDATED_FLOORS - 1) - existingUnits);
+                                } else if (baseScenario === 'current' && isCommercial) {
+                                    net_j = allFloorsJobs();
+                                } else {
+                                    net_u = Math.max(0, unitsOn(SB840_MANDATED_FLOORS) - existingUnits);
+                                }
                                 ruleLabel = 'SB840 Baseline';
                             }
 
@@ -1393,7 +1432,7 @@
                                 // Ground-floor commercial jobs — unchanged, independent of the
                                 // residential envelope calculation above.
                                 const footprint = lotSqft * 0.5;
-                                const net_j_candidate = Math.floor(footprint / jobSizeAssumption);
+                                const net_j_candidate = applyParkingConstraint(Math.floor(footprint / jobSizeAssumption)); // jobs need parking too; waived by Eliminate Parking Minimums
                                 if (baseScenario === 'residential') {
                                     // residential: units only, never jobs
                                     net_j = 0;
@@ -1435,7 +1474,7 @@
                             // 1.2x multiplier was correctly suppressed for it (checked below), which
                             // is why "Mansion + parking" and "Mansion alone" used to differ.
                             const winning = props._winningRuleUnits || '';
-                            const parkingAlreadyModeled = winning.startsWith('Midrise') || winning.startsWith('Mansion');
+                            const parkingAlreadyModeled = winning.startsWith('Midrise') || winning.startsWith('Mansion') || winning.startsWith('SB840') || winning.startsWith('Missing Middle');
                             // The standalone floor parking alone would produce — used as a lower bound
                             // below so that adding a second policy can never REDUCE units relative to
                             // running parking reform by itself. (Previously, combining parking with a
